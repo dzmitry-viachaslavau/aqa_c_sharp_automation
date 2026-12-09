@@ -1,6 +1,6 @@
 using Toolshop.Framework.Api.Models.Requests;
 
-namespace Toolshop.Framework.Factories;
+namespace Toolshop.Framework.Api.Factories;
 
 /// <summary>
 /// Creates valid UserRequests for POST /users/register: random name and date of birth,
