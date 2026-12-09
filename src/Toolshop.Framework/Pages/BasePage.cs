@@ -1,5 +1,5 @@
 using Microsoft.Playwright;
-using Toolshop.Framework.Pages.Components;
+using Header = Toolshop.Framework.Pages.Components.Header;
 
 namespace Toolshop.Framework.Pages;
 
