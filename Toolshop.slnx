@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Toolshop.Framework/Toolshop.Framework.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Toolshop.Tests/Toolshop.Tests.csproj" />
+  </Folder>
+</Solution>
