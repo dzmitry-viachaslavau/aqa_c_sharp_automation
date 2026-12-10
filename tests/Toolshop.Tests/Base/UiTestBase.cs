@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.Playwright;
 using Microsoft.Playwright.NUnit;
 using NUnit.Framework.Interfaces;
@@ -24,6 +25,7 @@ public abstract class UiTestBase : PageTest
     {
         BaseURL = TestSettings.BaseUrl,
         ViewportSize = new() { Width = 1920, Height = 1080 },
+        UserAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     };
 
     [SetUp]
@@ -80,7 +82,7 @@ public abstract class UiTestBase : PageTest
             return;
         }
 
-        var fileName = string.Join("_", TestContext.CurrentContext.Test.Name.Split(Path.GetInvalidFileNameChars()));
+        var fileName = Regex.Replace(TestContext.CurrentContext.Test.Name, "[^A-Za-z0-9_-]+", "_");
         var path = Path.Combine(TestContext.CurrentContext.WorkDirectory, "playwright-traces", $"{fileName}.zip");
         await Context.Tracing.StopAsync(new() { Path = path });
         TestContext.AddTestAttachment(path, "Playwright trace");
