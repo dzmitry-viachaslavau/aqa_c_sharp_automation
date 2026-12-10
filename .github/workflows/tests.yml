@@ -62,9 +62,17 @@ jobs:
     name: UI tests
     if: github.event_name != 'workflow_dispatch' || inputs.suite != 'api'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    # the public site sits behind Cloudflare, which shows a bot check to GitHub runners,
+    # so UI tests run against their own Toolshop started on the runner
+    env:
+      SPRINT: sprint5
+      BASE_URL: http://localhost:4200
+      API_URL: http://localhost:8091
     steps:
       - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/toolshop-stand
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -84,6 +92,11 @@ jobs:
           --logger trx
           --logger "html;LogFileName=ui-report.html"
           --results-directory TestResults
+
+      - name: Stand logs
+        if: failure()
+        working-directory: /tmp/toolshop
+        run: docker compose $STAND_FILES ps && docker compose $STAND_FILES logs --tail=50 || true
 
       # HTML/TRX report plus Playwright traces of failed tests (open them at trace.playwright.dev)
       - name: Upload report and traces
