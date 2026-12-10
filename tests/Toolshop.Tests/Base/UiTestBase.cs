@@ -1,4 +1,6 @@
 using System.Text.RegularExpressions;
+using Allure.Net.Commons;
+using Allure.NUnit;
 using Microsoft.Playwright;
 using Microsoft.Playwright.NUnit;
 using NUnit.Framework.Interfaces;
@@ -16,6 +18,7 @@ namespace Toolshop.Tests.Base;
 /// Here: the base URL, `data-test` as the test id attribute, a Playwright trace saved only
 /// when the test fails, and test customers created through the API and deleted after the test.
 /// </summary>
+[AllureNUnit]
 [Category("ui")]
 public abstract class UiTestBase : PageTest
 {
@@ -83,8 +86,13 @@ public abstract class UiTestBase : PageTest
 
         var fileName = Regex.Replace(TestContext.CurrentContext.Test.Name, "[^A-Za-z0-9_-]+", "_");
         var path = Path.Combine(TestContext.CurrentContext.WorkDirectory, "playwright-traces", $"{fileName}.zip");
+        // the screenshot first: the page is still open, the trace stops recording below
+        AllureApi.AddAttachment("Screenshot on failure", "image/png",
+            await Page.ScreenshotAsync(new() { FullPage = true }), ".png");
         await Context.Tracing.StopAsync(new() { Path = path });
         TestContext.AddTestAttachment(path, "Playwright trace");
+        // open it at trace.playwright.dev or with `playwright.ps1 show-trace <file>`
+        AllureApi.AddAttachment("Playwright trace", "application/zip", path);
     }
 
     /// <summary>Deletes the customers this test created. Cleanup problems are logged, never thrown.</summary>

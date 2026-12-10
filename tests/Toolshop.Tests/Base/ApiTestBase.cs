@@ -1,3 +1,4 @@
+using Allure.NUnit;
 using Microsoft.Playwright;
 using Microsoft.Playwright.NUnit;
 using Toolshop.Framework.Config;
@@ -8,6 +9,7 @@ namespace Toolshop.Tests.Base;
 /// Base class for API tests: gives every test its own APIRequestContext with the API base URL
 /// and JSON headers (the analogue of the REST Assured SPEC). No browser is started.
 /// </summary>
+[AllureNUnit]
 [Category("api")]
 public abstract class ApiTestBase : PlaywrightTest
 {

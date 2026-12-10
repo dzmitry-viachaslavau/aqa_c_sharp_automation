@@ -58,6 +58,22 @@ jobs:
           path: TestResults/
           if-no-files-found: ignore
 
+      # Allure.NUnit writes UUID-named result files into bin/.../allure-results;
+      # the report job merges the results of all test jobs into one report
+      - name: Collect Allure results
+        if: always()
+        run: |
+          mkdir -p allure-results
+          find tests -type d -name allure-results -path '*/bin/*' -exec cp -r {}/. allure-results/ \;
+
+      - name: Upload Allure results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-results-api
+          path: allure-results/
+          if-no-files-found: ignore
+
   ui:
     name: UI tests
     if: github.event_name != 'workflow_dispatch' || inputs.suite != 'api'
@@ -109,8 +125,25 @@ jobs:
             tests/Toolshop.Tests/bin/Release/net11.0/playwright-traces/
           if-no-files-found: ignore
 
+      # Allure.NUnit writes UUID-named result files into bin/.../allure-results;
+      # the report job merges the results of all test jobs into one report
+      - name: Collect Allure results
+        if: always()
+        run: |
+          mkdir -p allure-results
+          find tests -type d -name allure-results -path '*/bin/*' -exec cp -r {}/. allure-results/ \;
+
+      - name: Upload Allure results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-results-ui
+          path: allure-results/
+          if-no-files-found: ignore
+
   # one report for the whole run: a table of all API and UI tests in the run summary and in the
-  # PR checks, plus one artifact with both HTML/TRX reports and the Playwright traces
+  # PR checks, and one Allure report of both suites; runs even when tests failed, because a
+  # failing run is exactly when the report is needed
   report:
     name: Test report
     needs: [api, ui]
@@ -119,11 +152,12 @@ jobs:
     permissions:
       contents: read
       checks: write
+    outputs:
+      generated: ${{ steps.generate.outputs.generated }}
+    env:
+      ALLURE_VERSION: "2.35.1"
     steps:
-      # the script that builds the Pages site lives in the repository
-      - uses: actions/checkout@v4
-
-      - name: Download API and UI reports
+      - name: Download TRX reports
         uses: actions/download-artifact@v4
         with:
           pattern: "*-report"
@@ -136,44 +170,92 @@ jobs:
           check_name: Test report (API + UI)
           comment_mode: off
 
-      - name: Upload combined report
+      - name: Download Allure results
+        uses: actions/download-artifact@v4
+        with:
+          pattern: allure-results-*
+          merge-multiple: true
+          path: allure-results
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # the trend history of the previous run on this branch, so the new report continues it
+      - name: Restore Allure history
+        uses: actions/cache/restore@v4
+        with:
+          path: allure-history
+          key: allure-history-${{ github.head_ref || github.ref_name }}-${{ github.run_id }}
+          restore-keys: allure-history-${{ github.head_ref || github.ref_name }}-
+
+      - name: Generate Allure report
+        id: generate
+        run: |
+          if [ -z "$(ls -A allure-results 2>/dev/null)" ]; then
+            echo "No Allure results, skipping the report"
+            exit 0
+          fi
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o allure.zip \
+            "https://repo1.maven.org/maven2/io/qameta/allure/allure-commandline/${ALLURE_VERSION}/allure-commandline-${ALLURE_VERSION}.zip"
+          unzip -q allure.zip
+          [ -d allure-history ] && cp -r allure-history allure-results/history
+          allure-${ALLURE_VERSION}/bin/allure generate allure-results --clean -o allure-report
+          # remember the updated history for the next run
+          rm -rf allure-history
+          cp -r allure-report/history allure-history
+          echo "generated=true" >> "$GITHUB_OUTPUT"
+
+      - name: Save Allure history
+        if: steps.generate.outputs.generated == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: allure-history
+          key: allure-history-${{ github.head_ref || github.ref_name }}-${{ github.run_id }}
+
+      - name: Upload Allure report
+        if: steps.generate.outputs.generated == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: test-report
-          path: test-report/
-          if-no-files-found: ignore
+          name: allure-report
+          path: allure-report/
 
-      - name: Configure GitHub Pages
-        id: pages
-        if: github.ref == 'refs/heads/main'
-        uses: actions/configure-pages@v5
-
-      - name: Build report site
-        if: github.ref == 'refs/heads/main'
-        run: >
-          ci/build-report-site.sh test-report site
-          "${{ steps.pages.outputs.base_url }}"
-          "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-
-      - name: Upload report site
-        if: github.ref == 'refs/heads/main'
-        uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
-
-  # GitHub Pages lets only the default branch deploy, so the site is the report of the last run on main
+  # publishes the Allure report on GitHub Pages from the branch gh-pages
+  # (Settings -> Pages -> Source: Deploy from a branch, gh-pages, / (root)):
+  # main at the root, every other branch in branches/<branch>/, so branches do not overwrite each other
   pages:
-    name: Publish report
+    name: Publish Allure report
     needs: report
-    if: always() && !cancelled() && needs.report.result == 'success' && github.ref == 'refs/heads/main'
+    if: always() && needs.report.outputs.generated == 'true'
     runs-on: ubuntu-latest
     permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      contents: write
+    # two runs must not push to gh-pages at the same time
+    concurrency:
+      group: gh-pages
+      cancel-in-progress: false
+    env:
+      # head_ref on a pull request (ref_name would be "5/merge"), ref_name on a push or a manual run
+      BRANCH: ${{ github.head_ref || github.ref_name }}
+      SITE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
     steps:
-      - name: Deploy to GitHub Pages
-        id: deploy
-        uses: actions/deploy-pages@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: allure-report
+          path: allure-report
+
+      - name: Folder of the branch
+        id: dir
+        run: |
+          if [ "$BRANCH" = "main" ]; then dir=""; else dir="branches/$BRANCH"; fi
+          echo "path=$dir" >> "$GITHUB_OUTPUT"
+          echo "### Allure report: $SITE/${dir:+$dir/}" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: allure-report
+          destination_dir: ${{ steps.dir.outputs.path }}
+          # keep the reports of the other branches
+          keep_files: true
