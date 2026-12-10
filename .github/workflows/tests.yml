@@ -231,6 +231,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    # the link to this run's report is shown on the job in the run graph and in the summary
+    environment:
+      name: allure-report
+      url: ${{ steps.dir.outputs.run_url }}
     # two runs must not push to gh-pages at the same time
     concurrency:
       group: gh-pages
@@ -245,17 +249,25 @@ jobs:
           name: allure-report
           path: allure-report
 
-      - name: Folder of the branch
+      # every report is published twice: as the latest of its branch (main at the root, other
+      # branches in branches/<branch>/) and as the permanent report of this run in runs/<run number>/
+      - name: Folders of the report
         id: dir
         run: |
-          if [ "$BRANCH" = "main" ]; then dir=""; else dir="branches/$BRANCH"; fi
-          echo "path=$dir" >> "$GITHUB_OUTPUT"
-          echo "### Allure report: $SITE/${dir:+$dir/}" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$BRANCH" = "main" ]; then latest=""; else latest="branches/$BRANCH"; fi
+          run="runs/${{ github.run_number }}"
+          mkdir -p "site/$latest" "site/$run"
+          cp -r allure-report/. "site/$latest/"
+          cp -r allure-report/. "site/$run/"
+          echo "run_url=$SITE/$run/" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Allure report of this run: $SITE/$run/"
+            echo "Latest report of \`$BRANCH\`: $SITE/${latest:+$latest/}"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          publish_dir: allure-report
-          destination_dir: ${{ steps.dir.outputs.path }}
-          # keep the reports of the other branches
+          publish_dir: site
+          # keep the reports of the other branches and of earlier runs
           keep_files: true
