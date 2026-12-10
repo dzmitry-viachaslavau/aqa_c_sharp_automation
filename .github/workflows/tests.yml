@@ -108,3 +108,34 @@ jobs:
             TestResults/
             tests/Toolshop.Tests/bin/Release/net11.0/playwright-traces/
           if-no-files-found: ignore
+
+  # one report for the whole run: a table of all API and UI tests in the run summary and in the
+  # PR checks, plus one artifact with both HTML/TRX reports and the Playwright traces
+  report:
+    name: Test report
+    needs: [api, ui]
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - name: Download API and UI reports
+        uses: actions/download-artifact@v4
+        with:
+          pattern: "*-report"
+          path: test-report
+
+      - name: Publish test results
+        uses: EnricoMi/publish-unit-test-result-action@v2
+        with:
+          files: test-report/**/*.trx
+          check_name: Test report (API + UI)
+          comment_mode: off
+
+      - name: Upload combined report
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: test-report/
+          if-no-files-found: ignore
